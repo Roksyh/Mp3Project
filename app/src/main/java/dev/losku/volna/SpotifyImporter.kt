@@ -12,12 +12,14 @@ import java.io.FileOutputStream
 import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 
 data class SpotifyTrackInfo(
     val title: String,
     val artist: String,
     val artworkUrl: String?,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val youtubeVideoId: String? = null
 )
 
 data class SpotifyImportResult(
@@ -28,11 +30,26 @@ data class SpotifyImportResult(
 
 object SpotifyImporter {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    private val PIPED_INSTANCES = listOf(
+        "https://pipedapi.kavin.rocks",
+        "https://api.piped.projectsegfau.lt",
+        "https://pipedapi.drgns.space",
+        "https://pipedapi.adminforge.de",
+        "https://pipedapi.mha.fi"
+    )
+
+    private val INVIDIOUS_INSTANCES = listOf(
+        "https://inv.tux.pizza",
+        "https://yewtu.be",
+        "https://invidious.nerdvpn.de",
+        "https://invidious.drgns.space"
+    )
 
     suspend fun importUrl(
         app: Volna,
@@ -41,7 +58,9 @@ object SpotifyImporter {
         onProgress: (current: Int, total: Int, name: String) -> Unit = { _, _, _ -> }
     ): SpotifyImportResult = withContext(Dispatchers.IO) {
         val cleanUrl = resolveCleanUrl(inputUrl.trim())
-        require(cleanUrl.contains("spotify.com")) { "Ссылка должна вести на spotify.com" }
+        require(cleanUrl.contains("spotify.com") || cleanUrl.contains("spotify.link")) {
+            "Ссылка должна вести на spotify.com"
+        }
 
         val tracksToDownload = mutableListOf<SpotifyTrackInfo>()
         var playlistName: String? = null
@@ -62,7 +81,9 @@ object SpotifyImporter {
             }
         }
 
-        require(tracksToDownload.isNotEmpty()) { "Не удалось извлечь треки по данной ссылке" }
+        require(tracksToDownload.isNotEmpty()) {
+            "Не удалось извлечь информацию о треках по данной ссылке. Проверьте правильность URL."
+        }
 
         var playlistEntry: Entry? = null
         if (playlistName != null || tracksToDownload.size > 1) {
@@ -81,7 +102,8 @@ object SpotifyImporter {
         var successCount = 0
 
         tracksToDownload.forEachIndexed { index, track ->
-            onProgress(index + 1, tracksToDownload.size, "${track.artist} - ${track.title}")
+            val displayName = if (track.artist.isNotBlank()) "${track.artist} - ${track.title}" else track.title
+            onProgress(index + 1, tracksToDownload.size, displayName)
             try {
                 val downloadedEntry = downloadTrack(app, track, category)
                 if (downloadedEntry != null) {
@@ -90,10 +112,10 @@ object SpotifyImporter {
                         app.db.membership(p.id, downloadedEntry.id, true)
                     }
                 } else {
-                    errors.add("Не удалось найти или скачать: ${track.artist} - ${track.title}")
+                    errors.add("Аудио не найдено: $displayName")
                 }
             } catch (e: Exception) {
-                errors.add("Ошибка при скачивании ${track.title}: ${e.message}")
+                errors.add("Ошибка при скачивании $displayName: ${e.message}")
             }
         }
 
@@ -110,45 +132,93 @@ object SpotifyImporter {
             url = "https://$url"
         }
         if (url.contains("spotify.link")) {
-            try {
-                val req = Request.Builder().url(url).head().build()
+            runCatching {
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    .build()
                 client.newCall(req).execute().use { resp ->
                     url = resp.request.url.toString()
                 }
-            } catch (_: Exception) {}
+            }
         }
         return url
     }
 
     private fun fetchTrackInfo(url: String): SpotifyTrackInfo? {
+        val odesliInfo = fetchOdesliTrackInfo(url)
+        if (odesliInfo != null) return odesliInfo
+
         val oembedUrl = "https://open.spotify.com/oembed?url=" + URLEncoder.encode(url, "UTF-8")
-        val req = Request.Builder()
-            .url(oembedUrl)
-            .header("User-Agent", "Mozilla/5.0 (Android; VolnaApp)")
-            .build()
+        runCatching {
+            val req = Request.Builder()
+                .url(oembedUrl)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val body = resp.body?.string().orEmpty()
+                    val json = JSONObject(body)
+                    val fullTitle = json.optString("title", "")
+                    val artistName = json.optString("author_name", "")
+                    val artworkUrl = if (json.has("thumbnail_url")) json.optString("thumbnail_url") else null
 
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val body = resp.body?.string() ?: return null
-            val json = JSONObject(body)
-            val fullTitle = json.optString("title", "")
-            val artistName = json.optString("author_name", "")
-            val artworkUrl = if (json.has("thumbnail_url")) json.optString("thumbnail_url") else null
-
-            val (artist, title) = parseArtistAndTitle(fullTitle, artistName)
-            return SpotifyTrackInfo(
-                title = title,
-                artist = artist,
-                artworkUrl = artworkUrl
-            )
+                    val (artist, title) = parseArtistAndTitle(fullTitle, artistName)
+                    return SpotifyTrackInfo(
+                        title = title,
+                        artist = artist,
+                        artworkUrl = artworkUrl
+                    )
+                }
+            }
         }
+        return null
+    }
+
+    private fun fetchOdesliTrackInfo(spotifyUrl: String): SpotifyTrackInfo? {
+        val odesliUrl = "https://api.song.link/v1-alpha.1/links?url=" + URLEncoder.encode(spotifyUrl, "UTF-8")
+        return runCatching {
+            val req = Request.Builder()
+                .url(odesliUrl)
+                .header("User-Agent", "Mozilla/5.0")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val json = JSONObject(resp.body?.string().orEmpty())
+
+                val entityId = json.optString("entityUniqueId", "")
+                val entities = json.optJSONObject("entitiesByUniqueId")
+                val entity = if (entityId.isNotBlank() && entities != null) entities.optJSONObject(entityId) else null
+
+                val title = entity?.optString("title", "") ?: ""
+                val artist = entity?.optString("artistName", "") ?: ""
+                val artUrl = if (entity?.has("thumbnailUrl") == true) entity.optString("thumbnailUrl") else null
+
+                var youtubeVideoId: String? = null
+                val links = json.optJSONObject("linksByPlatform")
+                val youtubeObj = links?.optJSONObject("youtube") ?: links?.optJSONObject("youtubeMusic")
+                if (youtubeObj != null) {
+                    val yUrl = youtubeObj.optString("url", "")
+                    youtubeVideoId = extractYoutubeVideoId(yUrl)
+                }
+
+                if (title.isNotBlank()) {
+                    SpotifyTrackInfo(
+                        title = title,
+                        artist = artist,
+                        artworkUrl = artUrl,
+                        youtubeVideoId = youtubeVideoId
+                    )
+                } else null
+            }
+        }.getOrNull()
     }
 
     private fun fetchPlaylistOrAlbum(url: String): Pair<String?, List<SpotifyTrackInfo>> {
-        val oembedUrl = "https://open.spotify.com/oembed?url=" + URLEncoder.encode(url, "UTF-8")
         var titleName: String? = null
         var mainArt: String? = null
 
+        val oembedUrl = "https://open.spotify.com/oembed?url=" + URLEncoder.encode(url, "UTF-8")
         runCatching {
             val req = Request.Builder().url(oembedUrl).build()
             client.newCall(req).execute().use { resp ->
@@ -167,6 +237,8 @@ object SpotifyImporter {
         }
 
         val tracks = mutableListOf<SpotifyTrackInfo>()
+        val trackIds = mutableListOf<String>()
+
         runCatching {
             val req = Request.Builder()
                 .url(embedUrl)
@@ -176,6 +248,7 @@ object SpotifyImporter {
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
                     val html = resp.body?.string().orEmpty()
+
                     val scriptTag = "<script id=\"__NEXT_DATA__\" type=\"application/json\">"
                     if (html.contains(scriptTag)) {
                         val jsonStr = html.substringAfter(scriptTag).substringBefore("</script>")
@@ -199,10 +272,24 @@ object SpotifyImporter {
                                     val trackArtist = item.optString("subtitle", item.optString("artists", ""))
                                     val duration = item.optLong("duration", 0L)
                                     val art = if (item.has("thumbnail")) item.optString("thumbnail") else mainArt
+                                    val uriStr = item.optString("uri", "")
+                                    val videoId = if (uriStr.contains("track:")) uriStr.substringAfter("track:") else null
                                     if (trackTitle.isNotBlank()) {
-                                        tracks.add(SpotifyTrackInfo(trackTitle, trackArtist, art, duration))
+                                        tracks.add(SpotifyTrackInfo(trackTitle, trackArtist, art, duration, videoId))
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if (tracks.isEmpty()) {
+                        val pattern = Pattern.compile("spotify:track:([a-zA-Z0-9]+)")
+                        val matcher = pattern.matcher(html)
+                        val seen = hashSetOf<String>()
+                        while (matcher.find()) {
+                            val id = matcher.group(1)
+                            if (id != null && seen.add(id)) {
+                                trackIds.add(id)
                             }
                         }
                     }
@@ -210,7 +297,14 @@ object SpotifyImporter {
             }
         }
 
-        if (tracks.isEmpty() && titleName != null) {
+        if (tracks.isEmpty() && trackIds.isNotEmpty()) {
+            trackIds.take(100).forEach { id ->
+                val track = fetchTrackInfo("https://open.spotify.com/track/$id")
+                if (track != null) tracks.add(track)
+            }
+        }
+
+        if (tracks.isEmpty()) {
             val single = fetchTrackInfo(url)
             if (single != null) tracks.add(single)
         }
@@ -234,25 +328,36 @@ object SpotifyImporter {
     }
 
     private fun downloadTrack(app: Volna, track: SpotifyTrackInfo, category: Int): Entry? {
-        val query = "${track.artist} ${track.title}".trim()
-        val audioUrl = findAudioStreamUrl(query) ?: return null
+        val audioUrl = resolveAudioStreamUrl(track) ?: return null
 
         val audioFile = File(app.filesDir, "spotify_${UUID.randomUUID()}.mp3")
-        val req = Request.Builder().url(audioUrl).header("User-Agent", "Mozilla/5.0").build()
+        val req = Request.Builder()
+            .url(audioUrl)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+            .header("Referer", "https://www.youtube.com/")
+            .build()
 
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
-            resp.body?.byteStream()?.use { input ->
-                FileOutputStream(audioFile).use { output ->
-                    input.copyTo(output)
-                }
+            val body = resp.body ?: return null
+
+            FileOutputStream(audioFile).use { output ->
+                body.byteStream().copyTo(output)
             }
+        }
+
+        if (audioFile.length() < 50 * 1024) {
+            audioFile.delete()
+            return null
         }
 
         var coverPath: String? = null
         if (!track.artworkUrl.isNullOrBlank()) {
             runCatching {
-                val artReq = Request.Builder().url(track.artworkUrl).build()
+                val artReq = Request.Builder()
+                    .url(track.artworkUrl)
+                    .header("User-Agent", "Mozilla/5.0")
+                    .build()
                 client.newCall(artReq).execute().use { resp ->
                     if (resp.isSuccessful) {
                         resp.body?.byteStream()?.let { stream ->
@@ -276,56 +381,137 @@ object SpotifyImporter {
         return entry
     }
 
-    private fun findAudioStreamUrl(query: String): String? {
-        val instances = listOf(
-            "https://pipedapi.kavin.rocks",
-            "https://api.piped.private.coffee",
-            "https://pipedapi.mha.fi"
-        )
-        val encodedQuery = URLEncoder.encode(query, "UTF-8")
+    private fun resolveAudioStreamUrl(track: SpotifyTrackInfo): String? {
+        val videoId = track.youtubeVideoId
+        if (videoId != null && videoId.isNotBlank()) {
+            val streamFromVideo = getAudioUrlFromVideoId(videoId)
+            if (streamFromVideo != null) return streamFromVideo
+        }
 
-        for (base in instances) {
-            runCatching {
-                val searchUrl = "$base/search?q=$encodedQuery&filter=music_songs"
-                val req = Request.Builder().url(searchUrl).header("User-Agent", "Mozilla/5.0").build()
+        val query = if (track.artist.isNotBlank()) "${track.artist} ${track.title}" else track.title
+        return searchAudioUrlByQuery(query)
+    }
+
+    private fun getAudioUrlFromVideoId(videoId: String): String? {
+        for (base in PIPED_INSTANCES) {
+            val url = runCatching {
+                val req = Request.Builder().url("$base/streams/$videoId").build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val body = resp.body?.string().orEmpty()
-                        val json = JSONObject(body)
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val audioStreams = json.optJSONArray("audioStreams") ?: JSONArray()
+                        selectBestAudioUrl(audioStreams)
+                    } else null
+                }
+            }.getOrNull()
+            if (url != null) return url
+        }
+
+        for (base in INVIDIOUS_INSTANCES) {
+            val url = runCatching {
+                val req = Request.Builder().url("$base/api/v1/videos/$videoId").build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val formats = json.optJSONArray("adaptiveFormats") ?: JSONArray()
+                        selectBestAudioUrlInvidious(formats)
+                    } else null
+                }
+            }.getOrNull()
+            if (url != null) return url
+        }
+        return null
+    }
+
+    private fun searchAudioUrlByQuery(query: String): String? {
+        val encodedQuery = URLEncoder.encode(query, "UTF-8")
+
+        for (base in PIPED_INSTANCES) {
+            val url = runCatching {
+                val req = Request.Builder()
+                    .url("$base/search?q=$encodedQuery&filter=music_songs")
+                    .header("User-Agent", "Mozilla/5.0")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val json = JSONObject(resp.body?.string().orEmpty())
                         val items = json.optJSONArray("items") ?: JSONArray()
                         if (items.length() > 0) {
                             val first = items.getJSONObject(0)
                             val urlPath = first.optString("url", "")
-                            val videoId = if (urlPath.contains("v=")) urlPath.substringAfter("v=") else urlPath.substringAfterLast("/")
-                            if (videoId.isNotBlank()) {
-                                val streamUrl = "$base/streams/$videoId"
-                                val sReq = Request.Builder().url(streamUrl).build()
-                                client.newCall(sReq).execute().use { sResp ->
-                                    if (sResp.isSuccessful) {
-                                        val sJson = JSONObject(sResp.body?.string().orEmpty())
-                                        val audioStreams = sJson.optJSONArray("audioStreams") ?: JSONArray()
-                                        if (audioStreams.length() > 0) {
-                                            var bestUrl: String? = null
-                                            var maxBitrate = -1
-                                            for (i in 0 until audioStreams.length()) {
-                                                val stream = audioStreams.getJSONObject(i)
-                                                val bitrate = stream.optInt("bitrate", 0)
-                                                val sUrl = stream.optString("url", "")
-                                                if (sUrl.isNotBlank() && bitrate > maxBitrate) {
-                                                    maxBitrate = bitrate
-                                                    bestUrl = sUrl
-                                                }
-                                            }
-                                            if (bestUrl != null) return bestUrl
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                            val videoId = extractYoutubeVideoId(urlPath)
+                            if (videoId != null) {
+                                getAudioUrlFromVideoId(videoId)
+                            } else null
+                        } else null
+                    } else null
                 }
+            }.getOrNull()
+            if (url != null) return url
+        }
+
+        for (base in INVIDIOUS_INSTANCES) {
+            val url = runCatching {
+                val req = Request.Builder()
+                    .url("$base/api/v1/search?q=$encodedQuery&type=video")
+                    .header("User-Agent", "Mozilla/5.0")
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val json = JSONArray(resp.body?.string().orEmpty())
+                        if (json.length() > 0) {
+                            val first = json.getJSONObject(0)
+                            val videoId = first.optString("videoId", "")
+                            if (videoId.isNotBlank()) {
+                                getAudioUrlFromVideoId(videoId)
+                            } else null
+                        } else null
+                    } else null
+                }
+            }.getOrNull()
+            if (url != null) return url
+        }
+
+        return null
+    }
+
+    private fun selectBestAudioUrl(audioStreams: JSONArray): String? {
+        var bestUrl: String? = null
+        var maxBitrate = -1
+        for (i in 0 until audioStreams.length()) {
+            val stream = audioStreams.getJSONObject(i)
+            val bitrate = stream.optInt("bitrate", 0)
+            val sUrl = stream.optString("url", "")
+            if (sUrl.isNotBlank() && bitrate > maxBitrate) {
+                maxBitrate = bitrate
+                bestUrl = sUrl
             }
         }
-        return null
+        return bestUrl
+    }
+
+    private fun selectBestAudioUrlInvidious(formats: JSONArray): String? {
+        var bestUrl: String? = null
+        var maxBitrate = -1
+        for (i in 0 until formats.length()) {
+            val fmt = formats.getJSONObject(i)
+            val type = fmt.optString("type", "")
+            val bitrate = fmt.optInt("bitrate", 0)
+            val sUrl = fmt.optString("url", "")
+            if (type.startsWith("audio/") && sUrl.isNotBlank() && bitrate > maxBitrate) {
+                maxBitrate = bitrate
+                bestUrl = sUrl
+            }
+        }
+        return bestUrl
+    }
+
+    private fun extractYoutubeVideoId(url: String): String? {
+        if (url.isBlank()) return null
+        val pattern = Pattern.compile("(?:v=|/v/|embed/|youtu\\.be/|/shorts/)([a-zA-Z0-9_-]{11})")
+        val matcher = pattern.matcher(url)
+        return if (matcher.find()) matcher.group(1) else {
+            if (url.length == 11 && !url.contains("/")) url else null
+        }
     }
 }
