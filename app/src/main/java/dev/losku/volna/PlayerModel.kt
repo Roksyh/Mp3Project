@@ -277,6 +277,35 @@ class PlayerModel(application: Application) : AndroidViewModel(application), Pla
         } finally { imageBusy = false }
     }
 
+    var spotifyProgress by mutableStateOf("")
+
+    fun importSpotify(url: String) {
+        if (importing.isNotEmpty()) return
+        if (url.isBlank()) return message("Введите ссылку Spotify")
+        val category = tab.takeUnless { it == 1 } ?: 0
+        importing = "Загрузка из Spotify…"
+        spotifyProgress = "Подключение к Spotify…"
+        viewModelScope.launch {
+            try {
+                val res = SpotifyImporter.importUrl(app, url, category) { current, total, name ->
+                    spotifyProgress = "Скачивание $current из $total\n$name"
+                }
+                library = withContext(Dispatchers.IO) { app.db.read() }
+                val pTitle = res.playlistTitle?.let { "«$it» " } ?: ""
+                message("Импортировано $pTitle: ${res.tracksImported} треков")
+                if (res.errors.isNotEmpty()) {
+                    message("Ошибки (${res.errors.size}): " + res.errors.first())
+                }
+                sheet = ""
+            } catch (e: Exception) {
+                message(e.message ?: "Не удалось импортировать из Spotify")
+            } finally {
+                importing = ""
+                spotifyProgress = ""
+            }
+        }
+    }
+
     fun importAudio(files: List<Uri>, tree: Uri? = null) {
         if (importing.isNotEmpty()) return
         val category = tab.takeUnless { it == 1 } ?: 0

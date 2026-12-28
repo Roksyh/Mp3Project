@@ -1,6 +1,4 @@
 package dev.losku.volna
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -233,16 +231,19 @@ private fun Timeline(vm: PlayerModel, item: Entry) {
             delay(if (vm.playing) 300 else 800)
         }
     }
+    LaunchedEffect(scrub) {
+        val target = scrub ?: return@LaunchedEffect
+        delay(50)
+        val pos = (target * duration).roundToLong()
+        p.seekTo(pos)
+        scrub = null
+    }
     val ratio = scrub ?: (position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f)
     Slider(
-        modifier = Modifier.semantics { contentDescription = "Позиция трека" },
         value = ratio, onValueChange = { scrub = it }, enabled = duration > 0,
         onValueChangeFinished = {
-            // Tap and release can occur before Compose recomposes with the new ratio.
-            scrub?.let { target ->
-                position = (target.toDouble() * duration).roundToLong()
-                p.seekTo(position)
-            }
+            position = (ratio * duration).roundToLong()
+            p.seekTo(position)
             scrub = null
         },
         thumb = { Box(Modifier.size(13.dp).background(cream, CircleShape)) },

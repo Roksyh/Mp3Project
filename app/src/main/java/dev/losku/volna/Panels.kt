@@ -57,10 +57,13 @@ fun Panels(vm: PlayerModel) {
                             files.launch(arrayOf("audio/*", "application/ogg", "application/x-m4b"))
                         }
                         Option(Icons.Outlined.FolderOpen, "Выбрать папку", "Включая вложенные папки") { folder.launch(null) }
+                        Option(Icons.Outlined.CloudDownload, "Импорт из Spotify", "Вставьте ссылку на трек или плейлист") {
+                            vm.sheet = "spotify"
+                        }
                         Text("Раздел «${categories[vm.tab]}». Исходные файлы останутся на устройстве.", color = soft, fontSize = 14.sp)
                     }
+                    "spotify" -> SpotifyImportSheet(vm)
                     "settings" -> Settings(vm, choose)
-                    "recognize" -> RecognitionPanel(vm)
                     "speed" -> Speed(vm)
                     "eq" -> Equalizer(vm)
                     "edit" -> Editor(vm, choose)
@@ -234,7 +237,6 @@ private fun Toggle(title: String, value: Boolean, set: (Boolean) -> Unit) {
 @Composable
 private fun Settings(vm: PlayerModel, choose: (String) -> Unit) {
     Heading("Настройки")
-    Option(Icons.Rounded.GraphicEq, "Узнать трек", "Офлайн по своей медиатеке") { vm.sheet = "recognize" }
     Label("Оформление и фоны")
     if (vm.wallpapers.isEmpty()) {
         Picture(vm, "Общий фон", "wall", null, R.drawable.dusk, choose)
@@ -323,4 +325,36 @@ private fun Equalizer(vm: PlayerModel) {
     }
     Text("При усилении частот плеер снижает общий уровень, чтобы уменьшить искажения.", color = soft, fontSize = 13.sp)
     LightButton("Готово") { vm.sheet = "" }
+}
+
+@Composable
+private fun SpotifyImportSheet(vm: PlayerModel) {
+    var url by remember { mutableStateOf("") }
+    Heading("Импорт из Spotify")
+    Text("Вставьте ссылку на трек, плейлист или альбом из Spotify:", color = soft, fontSize = 14.sp)
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        placeholder = { Text("https://open.spotify.com/...", color = soft.copy(alpha = 0.5f)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = cream,
+            unfocusedTextColor = cream,
+            focusedBorderColor = peach,
+            unfocusedBorderColor = cream.copy(0.3f)
+        )
+    )
+    if (vm.spotifyProgress.isNotEmpty()) {
+        Text(vm.spotifyProgress, color = peach, fontSize = 13.sp)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { vm.sheet = "" }) { Text("Отмена", color = soft) }
+            Spacer(Modifier.width(8.dp))
+            LightButton("Импортировать") {
+                vm.importSpotify(url)
+            }
+        }
+    }
 }
