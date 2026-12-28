@@ -1,0 +1,14 @@
+.gradle/
+.idea/
+.kotlin/
+local.properties
+**/build/
+*.log
+*.jks
+*.keystore
+keystore.properties
+*.apk
+*.aab
+/Volna-source*.zip
+/Volna-source*.rar
+*.iml
