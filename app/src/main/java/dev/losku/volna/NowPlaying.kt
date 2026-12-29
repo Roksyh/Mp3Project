@@ -49,7 +49,7 @@ fun PlayPause(vm: PlayerModel, large: Boolean, compact: Boolean = false) {
     )
     val shape = RoundedCornerShape(cornerPercent)
     Box(
-        Modifier.size(size).clip(shape).background(cream)
+        Modifier.size(size).clip(shape).background(buttonFill)
             .fluidPress(scalePressed = .86f, stretchPressed = 1.08f) { vm.toggle() },
         contentAlignment = Alignment.Center
     ) {
@@ -67,8 +67,8 @@ fun Mini(vm: PlayerModel, item: Entry) {
     ) {
         Art(item.artwork, Modifier.size(46.dp), 13)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Line(item.title, 15, cream, FontWeight.Medium)
-            Line(item.artist.ifBlank { categories[item.category] }, 13, soft)
+            Line(item.title, 15, foreground, FontWeight.Medium)
+            Line(item.artist.ifBlank { categories[item.category] }, 13, muted)
         }
         PlayPause(vm, false)
         SkipButton(true, small=true) { vm.player?.seekToNextMediaItem() }
@@ -131,7 +131,7 @@ private fun Controls(vm: PlayerModel, item: Entry, compact: Boolean = false) {
             textAlign = TextAlign.Center, letterSpacing = (-.6).sp, fontWeight = FontWeight.Medium
         )
         Spacer(Modifier.height(if (compact) 2.dp else 6.dp))
-        Line(item.artist.ifBlank { categories[item.category] }, 16, soft)
+        Line(item.artist.ifBlank { categories[item.category] }, 16, muted)
         Timeline(vm, item)
         Row(
             Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 16.dp),
@@ -147,7 +147,7 @@ private fun Controls(vm: PlayerModel, item: Entry, compact: Boolean = false) {
             Jump(vm, true)
         }
         if (!compact) QuickSettings(vm)
-        if (item.description.isNotBlank()) Text(item.description, Modifier.padding(16.dp), color = soft, textAlign = TextAlign.Center)
+        if (item.description.isNotBlank()) Text(item.description, Modifier.padding(16.dp), color = muted, textAlign = TextAlign.Center)
     }
 }
 
@@ -163,12 +163,12 @@ private fun QuickSettings(vm: PlayerModel) {
             onClick = { vm.sheet = "speed" },
             modifier = Modifier.clip(CircleShape)
         ) { Line(speedText(vm.speed), 16) }
-        Action(Icons.Rounded.Tune, "Эквалайзер", color = if (vm.tone.enabled) peach else soft) { vm.sheet = "eq" }
+        Action(Icons.Rounded.Tune, "Эквалайзер", color = if (vm.tone.enabled) accent else muted) { vm.sheet = "eq" }
         RepeatButton(vm)
         Action(
             if (animate) Icons.Rounded.AutoAwesome else Icons.Rounded.Bolt,
             if (vm.animations) "Остановить анимации" else "Включить анимации",
-            color = if (animate) soft else peach
+            color = if (animate) muted else accent
         ) { vm.toggleAnimations() }
     }
 }
@@ -204,7 +204,7 @@ private fun Jump(vm: PlayerModel, forward: Boolean) {
                 (if (forward) "Вперёд " else "Назад ") + vm.jump + " секунд",
                 Modifier.size(36.dp).graphicsLayer {
                     rotationZ=(progress.value-1f)*(if(forward) 360f else -360f)
-                }, tint = soft
+                }, tint = muted
             )
             Text(vm.jump.toString(), Modifier.offset(y = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
@@ -237,15 +237,15 @@ private fun Timeline(vm: PlayerModel, item: Entry) {
             }
             scrub = null
         },
-        thumb = { Box(Modifier.size(13.dp).background(cream, CircleShape)) },
+        thumb = { Box(Modifier.size(13.dp).background(buttonFill, CircleShape)) },
         track = {
-            Box(Modifier.fillMaxWidth().height(4.dp).background(cream.copy(.26f), CircleShape)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(cream, CircleShape))
+            Box(Modifier.fillMaxWidth().height(4.dp).background(foreground.copy(.26f), CircleShape)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(ratio).background(buttonFill, CircleShape))
             }
         }
     )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Line(clock((ratio * duration).roundToLong()), 13, soft)
-        Line(clock(duration), 13, soft)
+        Line(clock((ratio * duration).roundToLong()), 13, muted)
+        Line(clock(duration), 13, muted)
     }
 }

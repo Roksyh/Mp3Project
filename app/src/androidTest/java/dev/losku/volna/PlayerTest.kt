@@ -64,6 +64,61 @@ class PlayerTest {
         SystemClock.sleep(600)
     }
 
+    @Test fun interfaceColors() {
+        val app = instrumentation.targetContext.applicationContext as Volna
+        lateinit var vm: PlayerModel
+        rule.scenario.onActivity { vm = ViewModelProvider(it)[PlayerModel::class.java] }
+        await { !vm.loading && !vm.scanning }
+        val original = vm.uiHue
+        val walls = vm.wallpapers
+        try {
+            click("Настройки")
+            click("Цвет интерфейса")
+            click("Океан")
+            await { vm.uiHue == 215 && app.prefs.getInt("ui_hue", SUNSET) == 215 }
+            capture("colors")
+            click("Готово")
+            await { vm.sheet.isEmpty() }
+            capture("ocean")
+            click("Настройки")
+            click("Цвет интерфейса")
+            click("Графит")
+            await { vm.uiHue == GRAPHITE }
+            tapSlider("Оттенок интерфейса")
+            await { vm.uiHue in 177..183 }
+            val chosen = vm.uiHue
+            click("К настройкам")
+            await { app.prefs.getInt("ui_hue", SUNSET) == chosen }
+            click("Цвет интерфейса")
+            click("Сбросить")
+            await { vm.uiHue == SUNSET }
+            assertEquals(walls, vm.wallpapers)
+            click("Готово")
+        } finally {
+            main { vm.uiHue = original; vm.saveHue() }
+        }
+    }
+
+    private fun tapSlider(label: String) {
+        val bounds = android.graphics.Rect()
+        fun locate(node: AccessibilityNodeInfo): Boolean {
+            if (node.rangeInfo != null || node.contentDescription?.contains(label) == true) {
+                node.getBoundsInScreen(bounds)
+                return true
+            }
+            return (0 until node.childCount).any { node.getChild(it)?.let(::locate) == true }
+        }
+        await { instrumentation.uiAutomation.rootInActiveWindow?.let(::locate) == true }
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.sendPointerSync(event)
+            event.recycle()
+        }
+    }
+
     @Test fun importAndRecognitionMenusCoexist() {
         lateinit var vm: PlayerModel
         rule.scenario.onActivity { vm = ViewModelProvider(it)[PlayerModel::class.java] }
@@ -207,23 +262,7 @@ class PlayerTest {
             rule.scenario.moveToState(Lifecycle.State.RESUMED)
             main { vm.toggle() }
             await { !vm.playing }
-            val bounds = android.graphics.Rect()
-            fun locate(node: AccessibilityNodeInfo): Boolean {
-                if (node.rangeInfo != null || node.contentDescription?.contains("Позиция трека")==true) {
-                    node.getBoundsInScreen(bounds)
-                    return true
-                }
-                return (0 until node.childCount).any { node.getChild(it)?.let(::locate)==true }
-            }
-            await { instrumentation.uiAutomation.rootInActiveWindow?.let(::locate)==true }
-            val down = SystemClock.uptimeMillis()
-            for(action in listOf(android.view.MotionEvent.ACTION_DOWN,android.view.MotionEvent.ACTION_UP)) {
-                val event=android.view.MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,
-                    bounds.exactCenterX(),bounds.exactCenterY(),0)
-                event.source=android.view.InputDevice.SOURCE_TOUCHSCREEN
-                instrumentation.sendPointerSync(event)
-                event.recycle()
-            }
+            tapSlider("Позиция трека")
             await { main { vm.player!!.currentPosition in 90000L..98000L } }
             main { vm.sheet="eq"; vm.adjustTone(Tone(true,profiles.getValue("Голос"))) }
             assertEquals(profiles.getValue("Голос"),vm.tone.gains)

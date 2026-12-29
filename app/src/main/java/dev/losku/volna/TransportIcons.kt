@@ -37,7 +37,7 @@ fun rememberMotion(): Pair<Animatable<Float, AnimationVector1D>, () -> Unit> {
 fun ShuffleButton(vm: PlayerModel) {
     val (progress,run)=rememberMotion()
     val enabled=vm.shuffle
-    val color=if(enabled) peach else soft
+    val color=if(enabled) accent else muted
     IconToggleButton(checked=enabled,onCheckedChange={ value ->
         vm.player?.shuffleModeEnabled=value
         run()
@@ -91,7 +91,7 @@ fun RepeatButton(vm: PlayerModel) {
                 rotationZ=(progress.value-1f)*180f
                 val s=1f-.22f*sin(progress.value*PI.toFloat())
                 scaleX=s; scaleY=s
-            },tint=if(mode==0) soft else peach)
+            },tint=if(mode==0) muted else accent)
     }
 }
 
@@ -105,13 +105,14 @@ fun SkipButton(forward: Boolean, small: Boolean=false, skip: ()->Unit) {
                 Modifier.size(if(small) 24.dp else 36.dp).graphicsLayer {
                     val t=progress.value
                     translationX=(if(forward) 1 else -1)*size.width*(if(t<.5f) 2*t else 2*t-2)
-                },tint=cream)
+                },tint=foreground)
         }
     }
 }
 
 @Composable
 fun PlayGlyph(playing: Boolean, modifier: Modifier) {
+    val glyphColor = ink
     val mix by animateFloatAsState(if(playing) 1f else 0f,
         if(LocalAnimate.current) tween(270) else snap(),label="Символ воспроизведения")
     Canvas(modifier.semantics { contentDescription=if(playing) "Пауза" else "Воспроизвести" }) {
@@ -124,8 +125,8 @@ fun PlayGlyph(playing: Boolean, modifier: Modifier) {
             path.lineTo(right*size.width,(.5f+rh)*size.height)
             path.lineTo(left*size.width,(.5f+lh)*size.height)
             path.close()
-            drawPath(path,ink)
-            drawPath(path,ink,style=Stroke(size.width*.055f,join=StrokeJoin.Round))
+            drawPath(path,glyphColor)
+            drawPath(path,glyphColor,style=Stroke(size.width*.055f,join=StrokeJoin.Round))
         }
         piece(blend(.30f,.24f),blend(.56f,.40f),.30f,blend(.15f,.30f))
         piece(blend(.56f,.60f),blend(.82f,.76f),blend(.15f,.30f),blend(0f,.30f))

@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +41,7 @@ fun Panels(vm: PlayerModel) {
                 if (vm.sheet == "edit") vm.closeEditor() else vm.sheet = ""
             }
         },
-        sheetState = sheetState, containerColor = Color(0xFF211B1B), contentColor = cream,
+        sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surfaceContainer, contentColor = foreground,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     ) {
         key(vm.sheet) {
@@ -61,17 +60,18 @@ fun Panels(vm: PlayerModel) {
                         Option(Icons.Outlined.CloudDownload, "Импорт из Spotify", "Экспериментальная функция · есть сбои") {
                             vm.sheet = "spotify"
                         }
-                        Text("Раздел «${categories[vm.tab]}». Исходные файлы останутся на устройстве.", color = soft, fontSize = 14.sp)
+                        Text("Раздел «${categories[vm.tab]}». Исходные файлы останутся на устройстве.", color = muted, fontSize = 14.sp)
                     }
                     "spotify" -> SpotifyImportSheet(vm)
                     "settings" -> Settings(vm, choose)
+                    "theme" -> ThemePicker(vm)
                     "recognize" -> RecognitionPanel(vm)
                     "speed" -> Speed(vm)
                     "eq" -> Equalizer(vm)
                     "edit" -> Editor(vm, choose)
                     "options" -> target?.let { e ->
                         Heading(e.title)
-                        if (e.description.isNotBlank()) Text(e.description, color = soft)
+                        if (e.description.isNotBlank()) Text(e.description, color = muted)
                         Option(Icons.Outlined.Edit, if (e.playlist) "Изменить плейлист" else "Настройки файла", "Обложка, фон и описание") {
                             vm.openEditor(e)
                         }
@@ -85,7 +85,7 @@ fun Panels(vm: PlayerModel) {
                     }
                     "remove" -> target?.let { e ->
                         Heading(if (e.playlist) "Удалить плейлист?" else "Убрать из медиатеки?")
-                        Text("«${e.title}»\nИсходные файлы останутся на устройстве. Оформление и описание будут удалены.", color = soft)
+                        Text("«${e.title}»\nИсходные файлы останутся на устройстве. Оформление и описание будут удалены.", color = muted)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { vm.sheet = "" }) { Text("Отмена") }
                             LightButton("Удалить") { vm.remove(e) }
@@ -113,12 +113,12 @@ fun Option(icon: ImageVector, title: String, subtitle: String = "", click: () ->
             .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = peach)
+        Icon(icon, null, tint = accent)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(title, fontSize = 17.sp)
-            if (subtitle.isNotEmpty()) Text(subtitle, color = soft, fontSize = 13.sp)
+            if (subtitle.isNotEmpty()) Text(subtitle, color = muted, fontSize = 13.sp)
         }
-        Icon(Icons.Rounded.ChevronRight, null, tint = soft)
+        Icon(Icons.Rounded.ChevronRight, null, tint = muted)
     }
 }
 
@@ -131,7 +131,7 @@ private fun Selection(vm: PlayerModel, target: Entry, modifier: Modifier) {
         if (values.isEmpty()) Text(
             if (target.playlist) "Сначала добавьте аудио в медиатеку"
             else "При создании плейлиста этот файл будет добавлен в него.",
-            color = soft
+            color = muted
         )
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(values, key = { it.id }) { e ->
@@ -145,7 +145,7 @@ private fun Selection(vm: PlayerModel, target: Entry, modifier: Modifier) {
                     Art(e.artwork, Modifier.size(46.dp))
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Line(e.title)
-                        if (e.artist.isNotBlank()) Line(e.artist, 13, soft)
+                        if (e.artist.isNotBlank()) Line(e.artist, 13, muted)
                     }
                     Checkbox(selected, { vm.member(list, track, it) })
                 }
@@ -167,9 +167,9 @@ private fun Picture(vm: PlayerModel, title: String, key: String, path: String?, 
         Art(sample, Modifier.size(52.dp), 10)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Line(title)
-            Line(if (path == null) "Выбрать изображение" else "Заменить", 13, soft)
+            Line(if (path == null) "Выбрать изображение" else "Заменить", 13, muted)
         }
-        if (path != null) Action(Icons.Rounded.Close, "Сбросить", color = soft) {
+        if (path != null) Action(Icons.Rounded.Close, "Сбросить", color = muted) {
             if (!vm.imageBusy) { vm.pick = key; vm.image(null) }
         } else Icon(Icons.Rounded.Add, null, Modifier.padding(end = 8.dp))
     }
@@ -178,7 +178,7 @@ private fun Picture(vm: PlayerModel, title: String, key: String, path: String?, 
 @Composable
 private fun Limits(vm: PlayerModel) {
     if (vm.imageBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    Text("JPEG, PNG, WebP до 12 МБ и 32 Мп. GIF и анимация до 8 МБ и 2,1 Мп.", color = soft, fontSize = 13.sp, lineHeight = 18.sp)
+    Text("JPEG, PNG, WebP до 12 МБ и 32 Мп. GIF и анимация до 8 МБ и 2,1 Мп.", color = muted, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 @Composable
@@ -222,7 +222,7 @@ private fun Choices(labels: List<String>, index: Int, onChoice: (Int) -> Unit) {
         labels.forEachIndexed { i, name ->
             FilterChip(
                 selected = i == index, onClick = { onChoice(i) }, label = { Text(name) }, shape = CircleShape,
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = cream, selectedLabelColor = ink)
+                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = buttonFill, selectedLabelColor = ink)
             )
         }
     }
@@ -242,6 +242,7 @@ private fun Settings(vm: PlayerModel, choose: (String) -> Unit) {
     ScanOption(vm)
     Option(Icons.Rounded.GraphicEq, "Узнать трек", "Офлайн по своей медиатеке") { vm.sheet = "recognize" }
     Label("Оформление и фоны")
+    Option(Icons.Rounded.Palette, "Цвет интерфейса", themeName(vm.uiHue)) { vm.sheet = "theme" }
     if (vm.wallpapers.isEmpty()) {
         Picture(vm, "Общий фон", "wall", null, R.drawable.dusk, choose)
     } else {
@@ -255,10 +256,10 @@ private fun Settings(vm: PlayerModel, choose: (String) -> Unit) {
             ) {
                 Art(File(path), Modifier.size(52.dp), 10)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Line("Фон ${index + 1}", color = if (current) peach else cream)
-                    Line(if (current) "Показывается сейчас" else "Нажмите для просмотра", 13, soft)
+                    Line("Фон ${index + 1}", color = if (current) accent else foreground)
+                    Line(if (current) "Показывается сейчас" else "Нажмите для просмотра", 13, muted)
                 }
-                Action(Icons.Rounded.Close, "Удалить фон", color = soft) {
+                Action(Icons.Rounded.Close, "Удалить фон", color = muted) {
                     if (!vm.imageBusy) vm.removeWallpaper(path)
                 }
             }
@@ -281,7 +282,7 @@ private fun Settings(vm: PlayerModel, choose: (String) -> Unit) {
     Slider(vm.dim, { vm.dim = it }, valueRange = .2f.. .85f, onValueChangeFinished = { vm.settings() })
     Toggle("Анимации и живые фоны (GIF)", vm.animations) { vm.animations = it; vm.settings() }
     Toggle("Останавливать при экономии заряда", vm.ecoAuto) { vm.ecoAuto = it; vm.settings() }
-    HorizontalDivider(color = cream.copy(.15f))
+    HorizontalDivider(color = foreground.copy(.15f))
     Label("Воспроизведение")
     Option(Icons.Rounded.Tune, "Эквалайзер", if (vm.tone.enabled) "Включён" else "Выключен") { vm.sheet = "eq" }
     Option(Icons.Rounded.Speed, "Скорость", speedText(vm.speed)) { vm.sheet = "speed" }
@@ -327,7 +328,7 @@ private fun Equalizer(vm: PlayerModel) {
             Text((if (value > 0) "+" else "") + "$value дБ", Modifier.width(58.dp), textAlign = TextAlign.End, fontSize = 14.sp)
         }
     }
-    Text("При усилении частот плеер снижает общий уровень, чтобы уменьшить искажения.", color = soft, fontSize = 13.sp)
+    Text("При усилении частот плеер снижает общий уровень, чтобы уменьшить искажения.", color = muted, fontSize = 13.sp)
     LightButton("Готово") { vm.sheet = "" }
 }
 
@@ -335,27 +336,27 @@ private fun Equalizer(vm: PlayerModel) {
 private fun SpotifyImportSheet(vm: PlayerModel) {
     var url by remember { mutableStateOf("") }
     Heading("Импорт из Spotify")
-    Text("Импорт пока работает нестабильно. Ссылка или сведения о треке могут передаваться сторонним сервисам Odesli, Cobalt и Piped.", color = soft, fontSize = 14.sp)
+    Text("Импорт пока работает нестабильно. Ссылка или сведения о треке могут передаваться сторонним сервисам Odesli, Cobalt и Piped.", color = muted, fontSize = 14.sp)
     OutlinedTextField(
         value = url,
         onValueChange = { url = it },
         enabled = vm.spotifyProgress.isEmpty(),
-        placeholder = { Text("https://open.spotify.com/...", color = soft.copy(alpha = 0.5f)) },
+        placeholder = { Text("https://open.spotify.com/...", color = muted.copy(alpha = 0.5f)) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = cream,
-            unfocusedTextColor = cream,
-            focusedBorderColor = peach,
-            unfocusedBorderColor = cream.copy(0.3f)
+            focusedTextColor = foreground,
+            unfocusedTextColor = foreground,
+            focusedBorderColor = accent,
+            unfocusedBorderColor = foreground.copy(0.3f)
         )
     )
     if (vm.spotifyProgress.isNotEmpty()) {
-        Text(vm.spotifyProgress, color = peach, fontSize = 13.sp)
+        Text(vm.spotifyProgress, color = accent, fontSize = 13.sp)
         LinearProgressIndicator(Modifier.fillMaxWidth())
     } else {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { vm.sheet = "" }) { Text("Отмена", color = soft) }
+            TextButton(onClick = { vm.sheet = "" }) { Text("Отмена", color = muted) }
             Spacer(Modifier.width(8.dp))
             LightButton("Импортировать") {
                 vm.importSpotify(url)

@@ -77,6 +77,11 @@ class PlayerModel(application: Application) : AndroidViewModel(application), Pla
     val currentWallpaper: String?
         get() = wallpapers.getOrNull(wallIndex.coerceIn(0, (wallpapers.size - 1).coerceAtLeast(0)))
     var dim by mutableFloatStateOf(prefs.getFloat("dim", .42f))
+    var uiHue by mutableIntStateOf(prefs.getInt("ui_hue", SUNSET).takeIf { it in GRAPHITE..360 } ?: SUNSET)
+
+    fun saveHue() {
+        prefs.edit().putInt("ui_hue", uiHue).apply()
+    }
     var resume by mutableStateOf(prefs.getBoolean("resume", true))
     var animations by mutableStateOf(prefs.getBoolean("motion", true))
     var ecoAuto by mutableStateOf(prefs.getBoolean("eco_auto", true))

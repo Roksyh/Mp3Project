@@ -267,9 +267,9 @@ fun RecognitionPanel(vm: PlayerModel) {
         }
     }
     Heading("Узнать трек")
-    Text("Экспериментальный поиск по своим песням. На устройстве создаются звуковые отпечатки и обучается небольшая сеть. Запись микрофона не сохраняется.",color=soft)
+    Text("Экспериментальный поиск по своим песням. На устройстве создаются звуковые отпечатки и обучается небольшая сеть. Запись микрофона не сохраняется.",color=muted)
     Text("В базе $indexed из ${songs.size} песен")
-    if(message.isNotEmpty()) Text(message,color=peach)
+    if(message.isNotEmpty()) Text(message,color=accent)
     if(job!=null) {
         LinearProgressIndicator()
         TextButton(onClick={job?.cancel()}) { Text("Остановить") }
@@ -294,6 +294,6 @@ fun RecognitionPanel(vm: PlayerModel) {
             withContext(Dispatchers.IO) { folder.listFiles()?.forEach { it.delete() } }
             message="База удалена"
         } }) { Text("Удалить базу и модель") }
-        Text("Для подготовки оставьте это окно открытым. Обрабатывается первый час каждой песни.",color=soft)
+        Text("Для подготовки оставьте это окно открытым. Обрабатывается первый час каждой песни.",color=muted)
     }
 }

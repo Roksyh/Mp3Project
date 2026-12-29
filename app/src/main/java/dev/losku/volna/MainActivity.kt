@@ -48,15 +48,6 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import java.io.File
 
-val cream = Color(0xFFFFF8EE)
-val soft = cream.copy(.72f)
-val peach = Color(0xFFFFB787)
-val ink = Color(0xFF211917)
-val palette = darkColorScheme(
-    primary = peach, onPrimary = ink, surface = ink,
-    background = Color(0xFF100D0E), onSurface = cream, onBackground = cream,
-    onSurfaceVariant = soft, outline = cream.copy(.32f), surfaceVariant = Color(0xFF534543)
-)
 val LocalAnimate = compositionLocalOf { true }
 
 class MainActivity : ComponentActivity() {
@@ -64,18 +55,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent {
-            MaterialTheme(colorScheme = palette) {
-                CompositionLocalProvider(LocalContentColor provides cream) { VolnaApp(viewModel()) }
-            }
+            val vm = viewModel<PlayerModel>()
+            VolnaTheme(vm.uiHue) { VolnaApp(vm) }
         }
     }
 }
 
+@Composable
 fun Modifier.glass(radius: Int = 32, depth: Float = .4f): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    return clip(shape).background(Color(0xFF140F11).copy(alpha = depth))
-        .background(Brush.linearGradient(listOf(cream.copy(.115f), cream.copy(.025f))))
-        .border(1.dp, Brush.linearGradient(listOf(cream.copy(.32f), cream.copy(.075f), cream.copy(.17f))), shape)
+    return clip(shape).background(ink.copy(alpha = depth))
+        .background(Brush.linearGradient(listOf(foreground.copy(.115f), foreground.copy(.025f))))
+        .border(1.dp, Brush.linearGradient(listOf(foreground.copy(.32f), foreground.copy(.075f), foreground.copy(.17f))), shape)
 }
 
 fun Modifier.fluidPress(
@@ -154,7 +145,7 @@ fun Action(
     label: String,
     glass: Boolean = false,
     size: Int = 24,
-    color: Color = cream,
+    color: Color = foreground,
     click: () -> Unit
 ) {
     val animate = LocalAnimate.current
@@ -206,7 +197,7 @@ fun LightButton(title: String, icon: ImageVector? = null, click: () -> Unit) {
             scaleX = scale * stretch
             scaleY = scale / stretch
         },
-        colors = ButtonDefaults.buttonColors(containerColor = cream, contentColor = ink),
+        colors = ButtonDefaults.buttonColors(containerColor = buttonFill, contentColor = ink),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp)
     ) {
         if (icon != null) {
@@ -223,18 +214,19 @@ fun Art(model: Any, modifier: Modifier, radius: Int = 14) {
     val resolved = rememberStaticAwareModel(model)
     AsyncImage(
         resolved, null,
-        modifier.clip(shape).background(ink).border(1.dp, cream.copy(.16f), shape),
-        contentScale = ContentScale.Crop
+        modifier.clip(shape).background(ink).border(1.dp, foreground.copy(.16f), shape),
+        contentScale = ContentScale.Crop,
+        colorFilter = if (model == R.drawable.dusk) LocalDuskFilter.current else null
     )
 }
 
 @Composable
 fun Label(value: String) {
-    Text(value.uppercase(), fontSize = 11.sp, letterSpacing = 1.6.sp, color = soft, fontWeight = FontWeight.Medium)
+    Text(value.uppercase(), fontSize = 11.sp, letterSpacing = 1.6.sp, color = muted, fontWeight = FontWeight.Medium)
 }
 
 @Composable
-fun Line(text: String, size: Int = 16, color: Color = cream, weight: FontWeight = FontWeight.Normal) {
+fun Line(text: String, size: Int = 16, color: Color = foreground, weight: FontWeight = FontWeight.Normal) {
     Text(text, fontSize = size.sp, color = color, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
@@ -263,10 +255,11 @@ fun VolnaApp(vm: PlayerModel) {
     val duration = if (animate) 330 else 0
 
     CompositionLocalProvider(LocalAnimate provides animate) {
-        val bgModel = rememberStaticAwareModel(bg?.let(::File) ?: R.drawable.dusk)
-        Box(Modifier.fillMaxSize().background(Color(0xff100c0c))) {
-            Crossfade(bgModel, animationSpec = tween(duration), label = "Фон") { model ->
-                AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Crossfade(bg, animationSpec = tween(duration), label = "Фон") { path ->
+                val model = rememberStaticAwareModel(path?.let(::File) ?: R.drawable.dusk)
+                AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                    colorFilter = if (path == null) LocalDuskFilter.current else null)
             }
             Box(
                 Modifier.fillMaxSize().background(
@@ -339,7 +332,7 @@ fun Home(vm: PlayerModel) {
                     icon = if (animate) Icons.Rounded.AutoAwesome else Icons.Rounded.Bolt,
                     label = if (vm.animations) "Остановить анимации" else "Включить анимации",
                     glass = true,
-                    color = if (animate) cream else peach
+                    color = if (animate) foreground else accent
                 ) { vm.toggleAnimations() }
                 Spacer(Modifier.width(6.dp))
                 if (lib.entries.isNotEmpty()) {
@@ -377,7 +370,7 @@ fun Home(vm: PlayerModel) {
                                 fontSize = if (list != null) 26.sp else 34.sp,
                                 lineHeight = 39.sp, letterSpacing = (-1).sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                             )
-                            if (list != null && list.description.isNotBlank()) Text(list.description, color = soft, fontSize = 14.sp)
+                            if (list != null && list.description.isNotBlank()) Text(list.description, color = muted, fontSize = 14.sp)
                         }
                         if (!empty) Action(Icons.Rounded.Add, "Добавить", true, click = add)
                     }
@@ -385,7 +378,7 @@ fun Home(vm: PlayerModel) {
                 when {
                     vm.loading -> item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
                     empty -> item { Welcome(vm.tab, list != null, compact, add) }
-                    tracks.isEmpty() -> item { Text("Ничего не найдено", Modifier.padding(8.dp), color = soft) }
+                    tracks.isEmpty() -> item { Text("Ничего не найдено", Modifier.padding(8.dp), color = muted) }
                     else -> {
                         if (vm.tab != 1 || list != null) item {
                             Row(
@@ -448,7 +441,7 @@ fun Welcome(tab: Int, inside: Boolean, compact: Boolean, add: () -> Unit) {
             Spacer(Modifier.height(20.dp))
         }
         Text(title, fontSize = 25.sp, letterSpacing = (-.5).sp)
-        Text(subtitle, Modifier.padding(horizontal = 6.dp, vertical = 10.dp), textAlign = TextAlign.Center, color = soft, fontSize = 15.sp)
+        Text(subtitle, Modifier.padding(horizontal = 6.dp, vertical = 10.dp), textAlign = TextAlign.Center, color = muted, fontSize = 15.sp)
         Spacer(Modifier.height(16.dp))
         LightButton(
             if (lists && !inside) "Создать плейлист" else if (inside) "Выбрать треки" else "Добавить аудио",
@@ -462,23 +455,23 @@ fun EntryRow(vm: PlayerModel, e: Entry, click: () -> Unit) {
     val active = e.id == vm.currentId
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(if (active) cream.copy(.115f) else Color.Transparent)
+            .background(if (active) buttonFill.copy(.115f) else Color.Transparent)
             .fluidPress(scalePressed = .97f, stretchPressed = 1.015f, onClick = click)
             .padding(start = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Art(e.artwork, Modifier.size(55.dp), 12)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Line(e.title, 16, if (active) peach else cream, FontWeight.Medium)
+            Line(e.title, 16, if (active) accent else foreground, FontWeight.Medium)
             Spacer(Modifier.height(3.dp))
             Line(
                 if (e.playlist) "Файлов  ·  ${vm.library.members[e.id].orEmpty().size}"
                 else e.artist.ifBlank { categories[e.category] },
-                14, soft
+                14, muted
             )
         }
-        if (active && vm.playing) Icon(Icons.Rounded.GraphicEq, "Сейчас играет", tint = peach)
-        else if (!e.playlist) Line(clock(e.duration), 13, soft)
+        if (active && vm.playing) Icon(Icons.Rounded.GraphicEq, "Сейчас играет", tint = accent)
+        else if (!e.playlist) Line(clock(e.duration), 13, muted)
         Action(Icons.Rounded.MoreHoriz, "Меню файла") { vm.target = e; vm.sheet = "options" }
     }
 }
@@ -491,7 +484,7 @@ fun Navigation(vm: PlayerModel, compact: Boolean) {
         icons.forEachIndexed { index, icon ->
             val selected = index == vm.tab
             val shade by animateColorAsState(
-                if (selected) cream.copy(.17f) else Color.Transparent,
+                if (selected) buttonFill.copy(.21f) else Color.Transparent,
                 tween(if (animate) 250 else 0), label = "Раздел"
             )
             Column(
@@ -502,10 +495,10 @@ fun Navigation(vm: PlayerModel, compact: Boolean) {
                     .padding(vertical = if (compact) 8.dp else 9.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(icon, categories[index], Modifier.size(23.dp), tint = if (selected) cream else soft)
+                Icon(icon, categories[index], Modifier.size(23.dp), tint = if (selected) foreground else muted)
                 if (!compact) Text(
                     if (index == 2) "Книги" else categories[index],
-                    fontSize = 11.sp, color = if (selected) cream else soft,
+                    fontSize = 11.sp, color = if (selected) foreground else muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
