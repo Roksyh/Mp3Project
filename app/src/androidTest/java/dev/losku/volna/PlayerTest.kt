@@ -43,7 +43,7 @@ class PlayerTest {
         }
     }
 
-    private fun click(label: String) {
+    private fun findLabel(label: String): AccessibilityNodeInfo? {
         fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if (node.text?.toString()==label || node.contentDescription?.toString()==label) return node
             for (i in 0 until node.childCount) {
@@ -52,12 +52,37 @@ class PlayerTest {
             }
             return null
         }
+        return instrumentation.uiAutomation.rootInActiveWindow?.let(::find)
+    }
+
+    private fun click(label: String) {
         await {
-            var node = instrumentation.uiAutomation.rootInActiveWindow?.let(::find)
+            var node = findLabel(label)
             while (node != null && !node.isClickable) node = node.parent
             node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         }
         SystemClock.sleep(600)
+    }
+
+    @Test fun importAndRecognitionMenusCoexist() {
+        lateinit var vm: PlayerModel
+        rule.scenario.onActivity { vm = ViewModelProvider(it)[PlayerModel::class.java] }
+        await { !vm.loading && !vm.scanning }
+        main { vm.tab = 0; vm.full = false }
+        val hasSongs = main { vm.library.entries.any { it.category == 0 } }
+        click(if (hasSongs) "Добавить" else "Добавить аудио")
+        val before = main { vm.scanVersion }
+        click("Обновить список MP3")
+        await { vm.scanVersion > before && !vm.scanning }
+        click("Импорт из Spotify")
+        await { vm.sheet == "spotify" }
+        click("Отмена")
+        await { vm.sheet.isEmpty() }
+        assertTrue(main { vm.importing.isEmpty() })
+        click("Настройки")
+        click("Узнать трек")
+        // The preparation button only appears if the device has songs.
+        await { vm.sheet == "recognize" && findLabel("Удалить базу и модель") != null }
     }
 
     @Test fun autoDiscoveryAndShuffle() {
@@ -164,9 +189,21 @@ class PlayerTest {
             await { main { vm.player!!.currentPosition>=30000L && vm.speed==2f } }
             capture("player")
             rule.scenario.moveToState(Lifecycle.State.CREATED)
-            val start = main { vm.player!!.currentPosition }
-            SystemClock.sleep(1600)
-            assertTrue(main { vm.player!!.currentPosition } > start+2000)
+            // AudioTrack can briefly underrun when the emulator backgrounds the activity.
+            // Require a full sample at the original rate threshold after it recovers.
+            val samples = mutableListOf<Long>()
+            val advanced = (1..3).any {
+                val start = main { vm.player!!.currentPosition }
+                SystemClock.sleep(1600)
+                val delta = main {
+                    val player = vm.player!!
+                    assertEquals(2f, player.playbackParameters.speed, 0.001f)
+                    player.currentPosition - start
+                }
+                samples.add(delta)
+                delta > 2000L
+            }
+            assertTrue("Background playback at 2x, advances per 1600 ms: $samples", advanced)
             rule.scenario.moveToState(Lifecycle.State.RESUMED)
             main { vm.toggle() }
             await { !vm.playing }

@@ -58,8 +58,12 @@ fun Panels(vm: PlayerModel) {
                             files.launch(arrayOf("audio/*", "application/ogg", "application/x-m4b"))
                         }
                         Option(Icons.Outlined.FolderOpen, "Выбрать папку", "Включая вложенные папки") { folder.launch(null) }
+                        Option(Icons.Outlined.CloudDownload, "Импорт из Spotify", "Экспериментальная функция · есть сбои") {
+                            vm.sheet = "spotify"
+                        }
                         Text("Раздел «${categories[vm.tab]}». Исходные файлы останутся на устройстве.", color = soft, fontSize = 14.sp)
                     }
+                    "spotify" -> SpotifyImportSheet(vm)
                     "settings" -> Settings(vm, choose)
                     "recognize" -> RecognitionPanel(vm)
                     "speed" -> Speed(vm)
@@ -325,4 +329,37 @@ private fun Equalizer(vm: PlayerModel) {
     }
     Text("При усилении частот плеер снижает общий уровень, чтобы уменьшить искажения.", color = soft, fontSize = 13.sp)
     LightButton("Готово") { vm.sheet = "" }
+}
+
+@Composable
+private fun SpotifyImportSheet(vm: PlayerModel) {
+    var url by remember { mutableStateOf("") }
+    Heading("Импорт из Spotify")
+    Text("Импорт пока работает нестабильно. Ссылка или сведения о треке могут передаваться сторонним сервисам Odesli, Cobalt и Piped.", color = soft, fontSize = 14.sp)
+    OutlinedTextField(
+        value = url,
+        onValueChange = { url = it },
+        enabled = vm.spotifyProgress.isEmpty(),
+        placeholder = { Text("https://open.spotify.com/...", color = soft.copy(alpha = 0.5f)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = cream,
+            unfocusedTextColor = cream,
+            focusedBorderColor = peach,
+            unfocusedBorderColor = cream.copy(0.3f)
+        )
+    )
+    if (vm.spotifyProgress.isNotEmpty()) {
+        Text(vm.spotifyProgress, color = peach, fontSize = 13.sp)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { vm.sheet = "" }) { Text("Отмена", color = soft) }
+            Spacer(Modifier.width(8.dp))
+            LightButton("Импортировать") {
+                vm.importSpotify(url)
+            }
+        }
+    }
 }
