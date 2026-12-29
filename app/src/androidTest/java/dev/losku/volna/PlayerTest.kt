@@ -6,6 +6,8 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.os.SystemClock
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import android.view.accessibility.AccessibilityNodeInfo
@@ -18,6 +20,12 @@ import org.junit.Test
 import java.io.File
 
 class PlayerTest {
+    companion object {
+        @JvmStatic @org.junit.BeforeClass fun allowAudioInTestPackage() {
+            val inst = InstrumentationRegistry.getInstrumentation()
+            inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName,audioPermission)
+        }
+    }
     @get:Rule val rule = ActivityScenarioRule(MainActivity::class.java)
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
@@ -36,16 +44,77 @@ class PlayerTest {
     }
 
     private fun click(label: String) {
-        await {
-            val nodes = instrumentation.uiAutomation.rootInActiveWindow
-                ?.findAccessibilityNodeInfosByText(label).orEmpty()
-            nodes.any { child ->
-                var node: AccessibilityNodeInfo? = child
-                while (node != null && !node.isClickable) node = node.parent
-                node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        fun find(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+            if (node.text?.toString()==label || node.contentDescription?.toString()==label) return node
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                find(child)?.let { return it }
             }
+            return null
+        }
+        await {
+            var node = instrumentation.uiAutomation.rootInActiveWindow?.let(::find)
+            while (node != null && !node.isClickable) node = node.parent
+            node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
         }
         SystemClock.sleep(600)
+    }
+
+    @Test fun autoDiscoveryAndShuffle() {
+        val app = instrumentation.targetContext.applicationContext as Volna
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 29 && app.canReadAudio())
+        lateinit var vm: PlayerModel
+        rule.scenario.onActivity { vm = ViewModelProvider(it)[PlayerModel::class.java] }
+        await { !vm.loading && !vm.scanning && vm.player!=null }
+        val resolver=app.contentResolver
+        val values=ContentValues().apply {
+            put("_display_name","Volna Search ${System.nanoTime()}.MP3")
+            put("mime_type","audio/mpeg")
+            put("relative_path","Music/VolnaTest/")
+            put("is_pending",1)
+        }
+        val uri=checkNotNull(resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,values))
+        val id="device-"+uri.lastPathSegment
+        var deleted=false
+        try {
+            val frame=ByteArray(417)
+            frame[0]=0xff.toByte(); frame[1]=0xfb.toByte(); frame[2]=0x90.toByte()
+            checkNotNull(resolver.openOutputStream(uri)).buffered().use { out ->
+                repeat(2400) { out.write(frame) }
+            }
+            resolver.update(uri,ContentValues().apply { put("is_pending",0) },null,null)
+            // No manual refresh. The ContentObserver must notice this file.
+            await { id in vm.library.byId }
+            val song=vm.library.byId.getValue(id)
+            assertEquals(0,song.category)
+            assertTrue(song.automatic)
+            main { vm.openEditor(song.copy(title="Найдено автоматически")); vm.commit() }
+            await { vm.library.byId[id]?.title=="Найдено автоматически" }
+            capture("discovery")
+            main { vm.play(listOf(vm.library.byId.getValue(id)),0) }
+            await { main { vm.player!!.isPlaying } }
+            main { vm.toggle() }
+            await { !vm.playing }
+            click("Вперемешку")
+            await { vm.shuffle }
+            capture("shuffle")
+            main { vm.toggleAnimations() }
+            click("Вперемешку")
+            await { !vm.shuffle }
+            main { vm.toggleAnimations(); vm.full=false }
+            rule.scenario.moveToState(Lifecycle.State.CREATED)
+            rule.scenario.moveToState(Lifecycle.State.RESUMED)
+            await { !vm.scanning }
+            assertEquals(1,vm.library.entries.count { it.id==id })
+            assertEquals("Найдено автоматически",vm.library.byId[id]?.title)
+            assertEquals(1,resolver.delete(uri,null,null))
+            deleted=true
+            await { id !in vm.library.byId }
+        } finally {
+            main { vm.player?.clearMediaItems() }
+            if (!deleted) resolver.delete(uri,null,null)
+            app.db.writableDatabase.delete("entries","id=?",arrayOf(id))
+        }
     }
 
     private fun capture(name: String) {

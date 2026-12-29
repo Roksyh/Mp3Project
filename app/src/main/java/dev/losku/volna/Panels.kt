@@ -53,6 +53,7 @@ fun Panels(vm: PlayerModel) {
                 when (vm.sheet) {
                     "import" -> {
                         Heading("Добавить аудио")
+                        if(vm.tab==0) ScanOption(vm)
                         Option(Icons.Outlined.AudioFile, "Выбрать файлы", "Можно выбрать сразу несколько") {
                             files.launch(arrayOf("audio/*", "application/ogg", "application/x-m4b"))
                         }
@@ -234,6 +235,7 @@ private fun Toggle(title: String, value: Boolean, set: (Boolean) -> Unit) {
 @Composable
 private fun Settings(vm: PlayerModel, choose: (String) -> Unit) {
     Heading("Настройки")
+    ScanOption(vm)
     Option(Icons.Rounded.GraphicEq, "Узнать трек", "Офлайн по своей медиатеке") { vm.sheet = "recognize" }
     Label("Оформление и фоны")
     if (vm.wallpapers.isEmpty()) {

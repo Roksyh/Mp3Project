@@ -34,8 +34,12 @@ data class Entry(
     val embedded: String? = null
 ) {
     val playlist get() = category == 1
-    val artwork: Any get() = (cover ?: embedded)?.let { File(it) }
-        ?: fallback[Math.floorMod(id.hashCode(), fallback.size)]
+    val automatic get() = id.startsWith("device-")
+    val artwork: Any get() {
+        val default = fallback[Math.floorMod(id.hashCode(),fallback.size)]
+        return (cover ?: embedded)?.let { File(it) }
+            ?: if(automatic && uri!=null) DeviceCover(Uri.parse(uri),default) else default
+    }
 }
 
 data class Library(val entries: List<Entry> = emptyList(), val members: Map<String,List<String>> = emptyMap()) {
@@ -54,7 +58,7 @@ class Volna : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader() = ImageLoader.Builder(this)
-        .components { add(ImageDecoderDecoder.Factory()) }.crossfade(240).build()
+        .components { add(ImageDecoderDecoder.Factory()); add(DeviceCoverFetcher) }.crossfade(240).build()
 
     fun picture(input: InputStream): String {
         val file = File(filesDir, UUID.randomUUID().toString())
@@ -105,7 +109,33 @@ class Catalog(private val app: Volna) : SQLiteOpenHelper(app, "catalog.db", null
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
-    fun read(): Library {
+    private var visible = emptySet<String>()
+    private var deviceIndex = emptyMap<String,String>()
+    fun visibleDeviceKeys() = deviceIndex.filterValues { it in visible }.keys
+
+    fun scan(): Int {
+        val found = if (app.canReadAudio()) app.deviceSongs() else emptyList()
+        val previous = read(all=true).entries
+        val known = previous.mapTo(hashSetOf()) { it.id }
+        val manual = previous.filterNot { it.automatic }.mapNotNullTo(hashSetOf()) {
+            it.uri?.let { path -> documentKey(Uri.parse(path)) }
+        }
+        val hidden = app.prefs.getStringSet("hiddenMusic",emptySet()).orEmpty()
+        val matches = found.filter { row -> row.entry.id !in hidden && row.keys.none { it in manual } }
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            for(row in matches) if(row.entry.id !in known) save(row.entry)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        visible=matches.mapTo(hashSetOf()) { it.entry.id }
+        deviceIndex=buildMap {
+            for(row in found) for(key in row.keys) put(key,row.entry.id)
+        }
+        return matches.size
+    }
+
+    fun read(all: Boolean=false): Library {
         val entries = mutableListOf<Entry>()
         val links = mutableMapOf<String, MutableList<String>>()
         readableDatabase.rawQuery("SELECT * FROM entries ORDER BY rowid", null).use {
@@ -116,7 +146,10 @@ class Catalog(private val app: Volna) : SQLiteOpenHelper(app, "catalog.db", null
         readableDatabase.rawQuery("SELECT list,track FROM members ORDER BY rowid", null).use {
             while (it.moveToNext()) links.getOrPut(it.getString(0)) { mutableListOf() }.add(it.getString(1))
         }
-        return Library(entries, links)
+        if(all) return Library(entries,links)
+        val shown = entries.filter { !it.automatic || it.id in visible }
+        val ids = shown.mapTo(hashSetOf()) { it.id }
+        return Library(shown,links.mapValues { (_,members) -> members.filter { it in ids } })
     }
 
     fun save(e: Entry) {
@@ -131,6 +164,12 @@ class Catalog(private val app: Volna) : SQLiteOpenHelper(app, "catalog.db", null
     }
 
     fun remove(e: Entry) {
+        val deviceId=if(e.automatic) e.id else e.uri?.let { deviceIndex[documentKey(Uri.parse(it))] }
+        if(deviceId!=null) {
+            val hidden=app.prefs.getStringSet("hiddenMusic",emptySet()).orEmpty()
+            app.prefs.edit().putStringSet("hiddenMusic",hidden+deviceId).apply()
+            visible=visible-deviceId
+        }
         writableDatabase.delete("entries", "id=?", arrayOf(e.id))
         File(app.filesDir, "recognition/${e.id}").delete()
         listOfNotNull(e.embedded, e.wallpaper, e.cover).forEach { File(it).delete() }

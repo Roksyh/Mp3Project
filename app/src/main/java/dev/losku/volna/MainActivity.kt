@@ -136,7 +136,9 @@ fun rememberStaticAwareModel(source: Any): Any {
     val animate = LocalAnimate.current
     val context = LocalContext.current
     return remember(source, animate) {
-        if (animate) source
+        if (source is DeviceCover) ImageRequest.Builder(context).data(source)
+            .memoryCacheKey(source.uri.toString()).error(source.default).crossfade(animate).build()
+        else if (animate) source
         else ImageRequest.Builder(context)
             .data(source)
             .decoderFactory(BitmapFactoryDecoder.Factory())
@@ -238,6 +240,7 @@ fun Line(text: String, size: Int = 16, color: Color = cream, weight: FontWeight 
 
 @Composable
 fun VolnaApp(vm: PlayerModel) {
+    ObserveDeviceMusic(vm)
     val powerSave = rememberPowerSaveMode()
     val lifecycleOwner = LocalLifecycleOwner.current
     val active by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
@@ -351,8 +354,8 @@ fun Home(vm: PlayerModel) {
                 placeholder = { Text("Название или исполнитель") }, singleLine = true, shape = CircleShape,
                 trailingIcon = { Action(Icons.Rounded.Close, "Закрыть поиск") { vm.searching = false; vm.query = "" } }
             )
-            if (vm.importing.isNotEmpty()) {
-                Line(vm.importing, 14)
+            if (vm.importing.isNotEmpty() || vm.scanning) {
+                Line(vm.importing.ifEmpty { vm.scanStatus }, 14)
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             val empty = tracks.isEmpty() && vm.query.isBlank()

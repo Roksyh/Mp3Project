@@ -3,7 +3,6 @@ package dev.losku.volna
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
-import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.compose.runtime.*
 import androidx.lifecycle.AndroidViewModel
@@ -20,6 +19,36 @@ class PlayerModel(application: Application) : AndroidViewModel(application), Pla
     private val app = application as Volna
     private val prefs = app.prefs
     private val mutex = Mutex()
+    var access by mutableStateOf(app.canReadAudio())
+    var asked by mutableStateOf(prefs.getBoolean("askedMusic",false))
+    var scanVersion by mutableIntStateOf(0)
+    var scanning by mutableStateOf(false)
+    var scanStatus by mutableStateOf("Автопоиск при открытии")
+    fun markAsked() {
+        asked=true
+        prefs.edit().putBoolean("askedMusic",true).apply()
+    }
+
+    suspend fun refreshMusic() {
+        mutex.withLock {
+            scanning=app.canReadAudio()
+            scanStatus="Ищу MP3…"
+            try {
+                val (count,updated)=withContext(Dispatchers.IO) { app.db.scan() to app.db.read() }
+                library=updated
+                scanStatus="Автоматически добавлено · $count"
+                if(currentId?.startsWith("device-")==true && current==null) {
+                    player?.clearMediaItems()
+                    full=false
+                }
+                restore()
+            } catch(e: CancellationException) {
+                throw e
+            } catch(e: Exception) {
+                scanStatus="Не удалось обновить. Повторить"
+            } finally { scanning=false }
+        }
+    }
     var library by mutableStateOf(Library())
         private set
     var loading by mutableStateOf(true)
@@ -68,9 +97,11 @@ class PlayerModel(application: Application) : AndroidViewModel(application), Pla
 
     init {
         viewModelScope.launch {
-            library = withContext(Dispatchers.IO) { app.db.read() }
-            loading = false
-            restore()
+            mutex.withLock {
+                library = withContext(Dispatchers.IO) { app.db.read() }
+                loading = false
+                restore()
+            }
         }
         future.addListener({
             if (!future.isCancelled) runCatching {
@@ -285,12 +316,13 @@ class PlayerModel(application: Application) : AndroidViewModel(application), Pla
         change {
             try {
                 val sources = tree?.let { audioIn(it) } ?: files
-                val known = library.entries.mapNotNull { it.uri }.mapTo(hashSetOf()) { key(Uri.parse(it)) }
+                val known = library.entries.mapNotNull { it.uri }.mapTo(hashSetOf()) { documentKey(Uri.parse(it)) }
+                known.addAll(visibleDeviceKeys())
                 var count = 0
                 var failed = 0
                 sources.forEachIndexed { i, uri ->
                     if (i % 8 == 0) withContext(Dispatchers.Main) { importing = "Добавляю ${i + 1} из ${sources.size}" }
-                    if (known.add(key(uri))) runCatching { import(uri, category, tree == null) }
+                    if (known.add(documentKey(uri))) runCatching { import(uri, category, tree == null) }
                         .onSuccess { count++ }.onFailure { failed++ }
                 }
                 withContext(Dispatchers.Main) {
@@ -300,7 +332,4 @@ class PlayerModel(application: Application) : AndroidViewModel(application), Pla
         }
     }
 
-    private fun key(uri: Uri): String = runCatching {
-        uri.authority + ":" + DocumentsContract.getDocumentId(uri)
-    }.getOrDefault(uri.toString())
 }

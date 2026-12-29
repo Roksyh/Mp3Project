@@ -53,11 +53,7 @@ fun PlayPause(vm: PlayerModel, large: Boolean, compact: Boolean = false) {
             .fluidPress(scalePressed = .86f, stretchPressed = 1.08f) { vm.toggle() },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            if (vm.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            if (vm.playing) "Пауза" else "Воспроизвести",
-            Modifier.size(size * .57f), tint = ink
-        )
+        PlayGlyph(vm.playing, Modifier.size(size * .57f))
     }
 }
 
@@ -75,7 +71,7 @@ fun Mini(vm: PlayerModel, item: Entry) {
             Line(item.artist.ifBlank { categories[item.category] }, 13, soft)
         }
         PlayPause(vm, false)
-        Action(Icons.Rounded.SkipNext, "Дальше") { vm.player?.seekToNextMediaItem() }
+        SkipButton(true, small=true) { vm.player?.seekToNextMediaItem() }
     }
 }
 
@@ -143,11 +139,11 @@ private fun Controls(vm: PlayerModel, item: Entry, compact: Boolean = false) {
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             Jump(vm, false)
-            Action(Icons.Rounded.SkipPrevious, "Предыдущий", size = 36) {
+            SkipButton(false) {
                 vm.player?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }
             }
             PlayPause(vm, true, compact)
-            Action(Icons.Rounded.SkipNext, "Следующий", size = 36) { vm.player?.seekToNextMediaItem() }
+            SkipButton(true) { vm.player?.seekToNextMediaItem() }
             Jump(vm, true)
         }
         if (!compact) QuickSettings(vm)
@@ -162,20 +158,13 @@ private fun QuickSettings(vm: PlayerModel) {
         Modifier.widthIn(max = 350.dp).fillMaxWidth().glass(36, .33f).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly
     ) {
-        Action(Icons.Rounded.Shuffle, "Вперемешку", color = if (vm.shuffle) peach else soft) {
-            vm.player?.shuffleModeEnabled = !vm.shuffle
-        }
+        ShuffleButton(vm)
         TextButton(
             onClick = { vm.sheet = "speed" },
             modifier = Modifier.clip(CircleShape)
         ) { Line(speedText(vm.speed), 16) }
         Action(Icons.Rounded.Tune, "Эквалайзер", color = if (vm.tone.enabled) peach else soft) { vm.sheet = "eq" }
-        Action(
-            if (vm.repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-            "Повтор", color = if (vm.repeatMode != 0) peach else soft
-        ) {
-            vm.player?.repeatMode = when (vm.repeatMode) { 0 -> 2; 2 -> 1; else -> 0 }
-        }
+        RepeatButton(vm)
         Action(
             if (animate) Icons.Rounded.AutoAwesome else Icons.Rounded.Bolt,
             if (vm.animations) "Остановить анимации" else "Включить анимации",
@@ -186,6 +175,7 @@ private fun QuickSettings(vm: PlayerModel) {
 
 @Composable
 private fun Jump(vm: PlayerModel, forward: Boolean) {
+    val (progress,run)=rememberMotion()
     val animate = LocalAnimate.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -200,7 +190,7 @@ private fun Jump(vm: PlayerModel, forward: Boolean) {
         label = "JumpTilt"
     )
     IconButton(
-        onClick = { vm.skip(if (forward) vm.jump else -vm.jump) },
+        onClick = { run(); vm.skip(if (forward) vm.jump else -vm.jump) },
         interactionSource = interaction,
         modifier = Modifier.graphicsLayer {
             scaleX = scale
@@ -212,7 +202,9 @@ private fun Jump(vm: PlayerModel, forward: Boolean) {
             Icon(
                 if (forward) Icons.Rounded.RotateRight else Icons.Rounded.RotateLeft,
                 (if (forward) "Вперёд " else "Назад ") + vm.jump + " секунд",
-                Modifier.size(36.dp), tint = soft
+                Modifier.size(36.dp).graphicsLayer {
+                    rotationZ=(progress.value-1f)*(if(forward) 360f else -360f)
+                }, tint = soft
             )
             Text(vm.jump.toString(), Modifier.offset(y = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
